@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kalimantan Fire Risk · next-day risk map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --peat:#2E2420; --ink:#1F1A17; --muted:#6B625C; --line:#E3DFDC; --soft:#F5F4F3;
+          --mod:#F2A541; --high:#E4572E; --ext:#8B1E3F; --low:#3E7C59; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color:var(--ink); }
+  header { height:56px; background:var(--peat); color:#fff; display:flex; align-items:center; gap:12px; padding:0 16px; }
+  header h1 { font-size:18px; margin:0; font-weight:650; }
+  header .sub { font-size:13px; color:#D9D3CF; }
+  header button { margin-left:auto; }
+  main { display:flex; height:calc(100% - 56px); }
+  #panel { width:340px; overflow-y:auto; border-right:1px solid var(--line); padding:14px 16px 20px; background:#fff; }
+  #map { flex:1; }
+  section { margin-bottom:18px; }
+  h2 { font-size:12px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin:0 0 8px; }
+  button { font:inherit; font-size:14px; border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 10px; cursor:pointer; }
+  button:hover { background:var(--soft); }
+  button.primary { background:var(--high); border-color:var(--high); color:#fff; }
+  button.on { background:var(--peat); color:#fff; border-color:var(--peat); }
+  header button { background:transparent; color:#fff; border-color:#6B5F58; }
+  header button:hover { background:#3A2F2A; }
+  .row { display:flex; gap:6px; align-items:center; }
+  input[type=date] { font:inherit; font-size:14px; padding:5px 6px; border:1px solid var(--line); border-radius:8px; flex:1; min-width:0; }
+  input[type=range] { width:100%; margin:10px 0 4px; accent-color:var(--high); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+  .chip { font-size:12px; padding:3px 8px; border-radius:999px; background:var(--soft); border:1px solid var(--line); cursor:pointer; }
+  .chip:hover { border-color:var(--high); }
+  .hint { font-size:12px; color:var(--muted); margin-top:4px; }
+  #banner { border-radius:10px; padding:12px; margin-top:10px; background:var(--soft); font-size:14px; line-height:1.4; }
+  #banner .lv { font-weight:700; font-size:16px; }
+  #banner ul { margin:6px 0 0; padding-left:18px; }
+  .stats { display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; }
+  .stat { background:var(--soft); border-radius:8px; padding:8px; text-align:center; }
+  .stat b { display:block; font-size:20px; }
+  .stat span { font-size:11px; color:var(--muted); }
+  .check { font-size:13px; margin-top:8px; line-height:1.45; }
+  .legend div { display:flex; align-items:center; gap:8px; font-size:13px; margin:4px 0; }
+  .sw { width:16px; height:16px; border-radius:3px; display:inline-block; }
+  .dot { width:8px; height:8px; border-radius:50%; background:#333; display:inline-block; margin:0 4px; }
+  .ring { width:12px; height:12px; border-radius:50%; border:2px solid #000; display:inline-block; margin:0 2px; }
+  label.tg { display:flex; align-items:center; gap:8px; font-size:13px; margin:5px 0; }
+  .disclaimer { font-size:12px; color:var(--muted); border-top:1px solid var(--line); padding-top:10px; }
+  .leaflet-popup-content { font-size:13px; line-height:1.4; }
+  .pop-lv { font-weight:700; font-size:15px; }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:center; justify-content:center; z-index:2000; padding:16px; }
+  .modal.open { display:flex; }
+  .modal .box { background:#fff; border-radius:12px; max-width:720px; width:100%; max-height:90vh; overflow:auto; padding:20px 22px; }
+  .modal table { border-collapse:collapse; width:100%; font-size:13px; margin:8px 0 14px; }
+  .modal th, .modal td { border:1px solid var(--line); padding:5px 7px; text-align:left; }
+  .modal th { background:var(--soft); }
+  body.picking #map { cursor:crosshair; }
+  @media (max-width: 760px) {
+    main { flex-direction:column-reverse; }
+    #map { flex:none; height:55vh; }
+    #panel { width:100%; border-right:none; border-top:1px solid var(--line); flex:1; }
+    header .sub { display:none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Kalimantan Fire Risk</h1>
+  <span class="sub">next-day risk around active fires</span>
+  <button id="aboutBtn">About the model</button>
+</header>
+<div id="fakeBanner" style="display:none;background:#8B1E3F;color:#fff;padding:6px 16px;font-size:13px;font-weight:600">
+  SAMPLE DATA FOR DEVELOPMENT ONLY — run the export cell of the notebook to replace docs/data with the real results.
+</div>
+<main>
+  <aside id="panel">
+    <section>
+      <h2>Forecast for the day after</h2>
+      <div class="row">
+        <button id="prev" title="Previous day (←)">‹</button>
+        <input type="date" id="datePick" aria-label="Date">
+        <button id="next" title="Next day (→)">›</button>
+        <button id="play" title="Play">▶</button>
+      </div>
+      <input type="range" id="slider" min="0" value="0" aria-label="Date slider">
+      <div class="hint" id="dateHint"></div>
+      <div class="chips" id="demoDays"></div>
+    </section>
+
+    <section>
+      <h2>My location</h2>
+      <div class="row">
+        <button class="primary" id="geoBtn">Use my location</button>
+        <button id="pickBtn">Pick on map</button>
+      </div>
+      <div id="banner">Choose a location to see your risk level for the next day.</div>
+    </section>
+
+    <section>
+      <h2>This day</h2>
+      <div class="stats">
+        <div class="stat"><b id="sExt">–</b><span>Extreme</span></div>
+        <div class="stat"><b id="sHigh">–</b><span>High</span></div>
+        <div class="stat"><b id="sMod">–</b><span>Moderate</span></div>
+      </div>
+      <div class="check" id="check"></div>
+    </section>
+
+    <section class="legend">
+      <h2>Map</h2>
+      <div><span class="sw" style="background:var(--ext)"></span>Extreme</div>
+      <div><span class="sw" style="background:var(--high)"></span>High</div>
+      <div><span class="sw" style="background:var(--mod)"></span>Moderate</div>
+      <div><span class="sw" style="background:#fff;border:1px solid var(--line)"></span>Low (not coloured)</div>
+      <label class="tg"><input type="checkbox" id="tRisk" checked> Risk for the next day</label>
+      <label class="tg"><input type="checkbox" id="tToday"> Fires detected this day <span class="dot"></span></label>
+      <label class="tg"><input type="checkbox" id="tNext" checked> Fires observed the next day <span class="ring"></span></label>
+      <div class="hint">These are past days from the test years (2023–2025), never used to train the model, so the map can show whether the forecast was right.</div>
+    </section>
+
+    <p class="disclaimer" id="disclaimer"></p>
+  </aside>
+  <div id="map"></div>
+</main>
+
+<div class="modal" id="about" role="dialog" aria-modal="true">
+  <div class="box">
+    <div class="row"><h2 style="margin:0">About the model</h2><button id="closeAbout" style="margin-left:auto">Close</button></div>
+    <div id="aboutBody"></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const DATA = "data/";
+const COLORS = {1: "#F2A541", 2: "#E4572E", 3: "#8B1E3F"};
+const NAMES = {0: "Low", 1: "Moderate", 2: "High", 3: "Extreme"};
+const ADVICE = {
+  0: "Low fire risk in your area for the next day.",
+  1: "Moderate fire risk in your area for the next day. Avoid burning vegetation or waste.",
+  2: "High fire risk in your area for the next day. Do not burn anything outdoors and keep an eye on local alerts.",
+  3: "Extreme fire risk in your area for the next day. Do not burn anything, prepare masks against smoke and follow the instructions of local authorities (BPBD).",
+};
+const $ = (id) => document.getElementById(id);
+let meta, step, dayCache = new Map(), current = null, riskIndex = new Map(), idx = 0;
+let myLoc = null, myMarker = null, pickMode = false, timer = null;
+const cellPos = new Map(), cellByKey = new Map();
+
+const map = L.map("map", {preferCanvas: true}).setView([0.3, 114.2], 6);
+L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+  maxZoom: 12, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>'
+}).addTo(map);
+const riskLayer = L.layerGroup().addTo(map), todayLayer = L.layerGroup(), nextLayer = L.layerGroup().addTo(map);
+
+const key = (lat, lon) => `${lat.toFixed(2)},${lon.toFixed(2)}`;
+function cellAt(lat, lon) {            // id of the grid cell containing a point, or null outside the study cells
+  const cl = Math.round(lat / step) * step, co = Math.round(lon / step) * step;
+  return cellByKey.has(key(cl, co)) ? cellByKey.get(key(cl, co)) : null;
+}
+function bounds(id) { const [la, lo] = cellPos.get(id), h = step / 2; return [[la - h, lo - h], [la + h, lo + h]]; }
+function fmtDate(d) { return new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", {day: "numeric", month: "short", year: "numeric", timeZone: "UTC"}); }
+function nextDay(d) { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); }
+
+function loadDay(d) {
+  if (!dayCache.has(d)) dayCache.set(d, fetch(DATA + "days/" + d + ".json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }));
+  return dayCache.get(d);
+}
+
+function infoFor(id) {
+  const e = riskIndex.get(id);
+  return {level: e ? e[2] : 0, p: e ? e[1] : null, reasons: e ? e[3] : [],
+          today: current.fires_today.includes(id), next: current.fires_next_day.includes(id)};
+}
+function popupHtml(id) {
+  const [la, lo] = cellPos.get(id), i = infoFor(id);
+  const reasons = i.reasons.length ? "<ul style='margin:4px 0 6px;padding-left:18px'>" + i.reasons.map(r => `<li>${r}</li>`).join("") + "</ul>" : "";
+  const verdict = i.next ? "🔥 A fire <b>was detected</b> here the next day." : "No fire detected here the next day.";
+  return `<div class="pop-lv" style="color:${COLORS[i.level] || "var(--low)"}">${NAMES[i.level]} risk for ${fmtDate(nextDay(current.date))}</div>`
+    + (i.p !== null ? `<div>Model probability: ${(i.p * 100).toFixed(1)} %</div>` : "")
+    + (reasons ? `<div style="margin-top:4px">Main reasons:</div>${reasons}` : "")
+    + (i.today ? "<div>Burning on this day.</div>" : "")
+    + `<div style="margin-top:4px;color:#6B625C">${verdict}</div>`
+    + `<div style="color:#6B625C;font-size:12px;margin-top:4px">Cell ${la.toFixed(2)}°, ${lo.toFixed(2)}° (≈ 28 × 28 km)</div>`;
+}
+
+function render() {
+  riskLayer.clearLayers(); todayLayer.clearLayers(); nextLayer.clearLayers(); riskIndex = new Map();
+  const ordered = [...current.risk].sort((a, b) => a[2] - b[2]);   // draw Extreme last (on top)
+  for (const e of ordered) {
+    riskIndex.set(e[0], e);
+    L.rectangle(bounds(e[0]), {weight: 0.6, color: COLORS[e[2]], fillColor: COLORS[e[2]], fillOpacity: e[2] === 3 ? 0.75 : 0.55})
+      .on("click", ev => { if (pickMode) return setLocation(ev.latlng.lat, ev.latlng.lng); L.popup().setLatLng(ev.latlng).setContent(popupHtml(e[0])).openOn(map); })
+      .addTo(riskLayer);
+  }
+  for (const id of current.fires_today)
+    L.circleMarker(cellPos.get(id), {radius: 3, weight: 0, fillColor: "#333", fillOpacity: 0.85, interactive: false}).addTo(todayLayer);
+  for (const id of current.fires_next_day)
+    L.circleMarker(cellPos.get(id), {radius: 5, weight: 1.8, color: "#000", fill: false, interactive: false}).addTo(nextLayer);
+}
+
+function updateStats() {
+  const s = meta.day_stats[current.date];
+  $("sExt").textContent = s.extreme; $("sHigh").textContent = s.high; $("sMod").textContent = s.moderate;
+  const share = s.fires_next ? Math.round(100 * s.caught / s.fires_next) : null;
+  $("check").innerHTML = s.fires_next
+    ? `<b>Check against reality:</b> fires were observed the next day in <b>${s.fires_next}</b> cells; <b>${s.caught}</b> of them (${share} %) were coloured the day before.`
+    : "<b>Check against reality:</b> no fire was observed in the study area the next day.";
+}
+
+function updateBanner() {
+  const b = $("banner");
+  if (!myLoc) { b.style.background = "var(--soft)"; b.innerHTML = "Choose a location to see your risk level for the next day."; return; }
+  const id = cellAt(myLoc[0], myLoc[1]);
+  if (id === null) { b.style.background = "var(--soft)"; b.innerHTML = "This location is outside the study area (land cells of Borneo)."; return; }
+  const i = infoFor(id), c = COLORS[i.level] || "#3E7C59";
+  b.style.background = c + "22";
+  b.innerHTML = `<div class="lv" style="color:${c}">${i.level >= 2 ? "⚠️ " : ""}${NAMES[i.level]} risk · ${fmtDate(nextDay(current.date))}</div>`
+    + `<div>${ADVICE[i.level]}</div>`
+    + (i.reasons.length ? "<ul>" + i.reasons.map(r => `<li>${r}</li>`).join("") + "</ul>" : "")
+    + `<div class="hint">${i.next ? "A fire was indeed detected in this cell the next day." : "No fire was detected in this cell the next day."}</div>`;
+}
+
+function setLocation(lat, lon) {
+  myLoc = [lat, lon];
+  if (myMarker) myMarker.setLatLng(myLoc); else myMarker = L.marker(myLoc, {title: "My location"}).addTo(map);
+  setPick(false); updateBanner();
+}
+function setPick(on) { pickMode = on; document.body.classList.toggle("picking", on); $("pickBtn").classList.toggle("on", on); $("pickBtn").textContent = on ? "Click the map…" : "Pick on map"; }
+
+async function goTo(i) {
+  idx = Math.max(0, Math.min(meta.dates.length - 1, i));
+  const d = meta.dates[idx];
+  $("slider").value = idx; $("datePick").value = d;
+  $("dateHint").textContent = `Data of ${fmtDate(d)} → risk for ${fmtDate(nextDay(d))}`;
+  history.replaceState(null, "", "?date=" + d);
+  let day;
+  try { day = await loadDay(d); } catch (e) { $("check").textContent = "Could not load the data for this day."; return; }
+  if (meta.dates[idx] !== d) return;            // user moved on meanwhile
+  current = day; render(); updateStats(); updateBanner();
+  [idx - 1, idx + 1].forEach(k => { if (k >= 0 && k < meta.dates.length) loadDay(meta.dates[k]).catch(() => {}); });
+}
+
+function aboutHtml() {
+  const lv = meta.levels, tm = meta.test_metrics;
+  const years = Object.keys(tm).filter(k => k !== "all").sort();
+  const pct = v => v === null || v === undefined ? "–" : Math.round(v * 100) + " %";
+  const row = (k, m) => `<tr><td>${k}</td><td>${m.fires ?? "–"}</td><td>${m.pr_auc ?? "–"}</td><td>${m.pr_auc_persistence ?? "–"}</td><td>${pct(m.recall_high_or_above)}</td><td>${pct(m.precision_high_or_above)}</td></tr>`;
+  return `<p>For every 0.25° cell of Borneo (about 28 × 28 km), a <b>LightGBM</b> model estimates the probability of a fire detection the next day,
+    from recent fire history (NASA FIRMS VIIRS), burning neighbour cells and dryness (ERA5-Land: rain, drought index, humidity, temperature).</p>
+    <p><b>Risk levels</b> were fixed on the validation year 2022 so that each level catches a target share of next-day fires:</p>
+    <table><tr><th>Level</th><th>Probability ≥</th><th>Fires caught (2022)</th><th>Alerts that were right (2022)</th></tr>
+    ${["extreme", "high", "moderate"].map(k => `<tr><td>${k[0].toUpperCase() + k.slice(1)}</td><td>${lv[k].threshold}</td><td>${pct(lv[k].recall_val)}</td><td>${pct(lv[k].precision_val)}</td></tr>`).join("")}</table>
+    <p><b>Results on the test years</b> (never used for training; PR-AUC: higher is better, random = fire rate):</p>
+    <table><tr><th>Year</th><th>Fire cell-days</th><th>PR-AUC model</th><th>PR-AUC persistence</th><th>Fires caught (High+)</th><th>High+ alerts right</th></tr>
+    ${years.map(y => row(y, tm[y].all_fires)).join("")}${row("All", tm.all.all_fires)}</table>
+    <p><b>Limits.</b> Most alerts are false alarms (fire is rare), the satellite misses fires under clouds or haze, and at 28 km and one day the model shows <i>which cells around a fire are at risk</i>, not the direction the fire will move. The displayed days are past test days; a live version would use near-real-time FIRMS data and a weather forecast.</p>
+    <p style="font-size:12px;color:#6B625C">${meta.model}. Data generated ${meta.generated}. ${meta.disclaimer}</p>`;
+}
+
+async function init() {
+  meta = await (await fetch(DATA + "meta.json")).json();
+  step = meta.grid_step;
+  if (meta.fake) { $("fakeBanner").style.display = "block"; document.querySelector("main").style.height = "calc(100% - 86px)"; }
+  for (const [id, la, lo] of meta.cells) { cellPos.set(id, [la, lo]); cellByKey.set(key(la, lo), id); }
+  const s = $("slider"); s.max = meta.dates.length - 1;
+  $("datePick").min = meta.dates[0]; $("datePick").max = meta.dates[meta.dates.length - 1];
+  $("disclaimer").textContent = meta.disclaimer;
+  $("aboutBody").innerHTML = aboutHtml();
+  $("demoDays").innerHTML = meta.demo_dates.length ? "<span class='hint' style='width:100%'>Suggested days:</span>" +
+    meta.demo_dates.map(d => `<span class="chip" data-d="${d}">${fmtDate(d)}</span>`).join("") : "";
+  document.querySelectorAll(".chip").forEach(c => c.onclick = () => goTo(meta.dates.indexOf(c.dataset.d)));
+  const asked = new URLSearchParams(location.search).get("date");
+  const start = meta.dates.includes(asked) ? asked : (meta.demo_dates[0] || meta.dates[0]);
+  await goTo(meta.dates.indexOf(start));
+}
+
+$("slider").oninput = e => goTo(+e.target.value);
+$("prev").onclick = () => goTo(idx - 1);
+$("next").onclick = () => goTo(idx + 1);
+$("datePick").onchange = e => {
+  const d = e.target.value, j = meta.dates.findIndex(x => x >= d);   // nearest available day (dry season only)
+  goTo(j < 0 ? meta.dates.length - 1 : j);
+};
+$("play").onclick = () => {
+  if (timer) { clearInterval(timer); timer = null; $("play").textContent = "▶"; return; }
+  $("play").textContent = "❚❚";
+  timer = setInterval(() => { if (idx >= meta.dates.length - 1) $("play").click(); else goTo(idx + 1); }, 1200);
+};
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") return;
+  if (e.key === "ArrowLeft") goTo(idx - 1);
+  if (e.key === "ArrowRight") goTo(idx + 1);
+  if (e.key === "Escape") { setPick(false); $("about").classList.remove("open"); }
+});
+$("geoBtn").onclick = () => {
+  if (!navigator.geolocation) { $("banner").textContent = "Geolocation is not available in this browser: use “Pick on map”."; return; }
+  $("banner").textContent = "Locating…";
+  navigator.geolocation.getCurrentPosition(
+    p => { setLocation(p.coords.latitude, p.coords.longitude); map.setView(myLoc, 8); },
+    () => { $("banner").textContent = "Location refused or unavailable: use “Pick on map”."; },
+    {timeout: 10000});
+};
+$("pickBtn").onclick = () => setPick(!pickMode);
+map.on("click", ev => {
+  if (pickMode) return setLocation(ev.latlng.lat, ev.latlng.lng);
+  const id = cellAt(ev.latlng.lat, ev.latlng.lng);
+  if (id !== null && current) L.popup().setLatLng(ev.latlng).setContent(popupHtml(id)).openOn(map);
+});
+$("tRisk").onchange = e => e.target.checked ? riskLayer.addTo(map) : map.removeLayer(riskLayer);
+$("tToday").onchange = e => e.target.checked ? todayLayer.addTo(map) : map.removeLayer(todayLayer);
+$("tNext").onchange = e => e.target.checked ? nextLayer.addTo(map) : map.removeLayer(nextLayer);
+$("aboutBtn").onclick = () => $("about").classList.add("open");
+$("closeAbout").onclick = () => $("about").classList.remove("open");
+$("about").onclick = e => { if (e.target.id === "about") $("about").classList.remove("open"); };
+
+init().catch(err => { $("check").textContent = "Could not load data/meta.json (" + err.message + "). Serve the folder over HTTP, e.g. python -m http.server."; });
+</script>
+</body>
+</html>
